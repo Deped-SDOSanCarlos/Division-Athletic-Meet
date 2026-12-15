@@ -26,6 +26,8 @@ async function init() {
   const sql = await import("node:fs/promises");
   const migration = await sql.readFile(path.join(__dirname, "migrations/001_init.sql"), "utf8");
   await pool.query(migration);
+  const provincialMigration = await sql.readFile(path.join(__dirname, "migrations/002_provincial_architecture.sql"), "utf8");
+  await pool.query(provincialMigration);
   await pool.query("ALTER TABLE app_admins ADD COLUMN IF NOT EXISTS password_hash TEXT");
   await pool.query("ALTER TABLE tm_accounts ADD COLUMN IF NOT EXISTS password_hash TEXT");
   await pool.query("ALTER TABLE events ADD COLUMN IF NOT EXISTS active BOOLEAN NOT NULL DEFAULT true");
@@ -91,6 +93,114 @@ app.get("/api/board", async (_req, res) => {
   ]);
   res.json({ teams: teams.rows, events: events.rows, results: results.rows, rules: rules.rows, theme: settings.rows[0]?.value || {}, updatedAt: new Date().toISOString() });
 });
+
+app.get("/api/provincial/standings", async (_req,res) => {
+  const [delegations,individual,team,legacy,adjustments] = await Promise.all([
+    pool.query("SELECT id,name,code,color FROM delegations WHERE active=true ORDER BY name"),
+    pool.query("SELECT a.delegation_id AS id,ir.place,ir.points,ir.medal FROM individual_results ir JOIN athletes a ON a.id=ir.athlete_id WHERE ir.status='approved'"),
+    pool.query("SELECT t.delegation_id AS id,tr.place,tr.points,tr.medal FROM team_results tr JOIN teams t ON t.id=tr.team_id WHERE tr.status='approved' AND t.delegation_id IS NOT NULL"),
+    pool.query("SELECT t.delegation_id AS id,r.place,r.points,CASE r.place WHEN 1 THEN 'Gold' WHEN 2 THEN 'Silver' WHEN 3 THEN 'Bronze' ELSE '' END AS medal FROM results r JOIN teams t ON t.id=r.team_id WHERE r.status='approved' AND t.delegation_id IS NOT NULL"),
+    pool.query("SELECT delegation_id AS id,points FROM scoring_adjustments")
+  ]);
+  const rows = new Map(delegations.rows.map(d=>[d.id,{...d,gold:0,silver:0,bronze:0,points:0}]));
+  for (const result of [...individual.rows,...team.rows,...legacy.rows]) {
+    const row=rows.get(result.id); if(!row) continue;
+    const medal=String(result.medal||"").toLowerCase();
+    if(medal==="gold" || (!medal && Number(result.place)===1)) row.gold++;
+    if(medal==="silver" || (!medal && Number(result.place)===2)) row.silver++;
+    if(medal==="bronze" || (!medal && Number(result.place)===3)) row.bronze++;
+    row.points+=Number(result.points||0);
+  }
+  for (const item of adjustments.rows) { const row=rows.get(item.id); if(row) row.points+=Number(item.points||0); }
+  const values=[...rows.values()];
+  const medalStandings=[...values].sort((a,b)=>b.gold-a.gold||b.silver-a.silver||b.bronze-a.bronze||a.name.localeCompare(b.name));
+  const pointsStandings=[...values].sort((a,b)=>b.points-a.points||a.name.localeCompare(b.name));
+  res.json({medalStandings,pointsStandings,champions:{medal:medalStandings[0]||null,points:pointsStandings[0]||null},updatedAt:new Date().toISOString()});
+});
+
+app.get("/api/provincial/admin", identify, adminOnly, async (_req,res) => {
+  const [delegations,athletes,registrations,profiles,profileRules,assignments,individualResults,teamResults] = await Promise.all([
+    pool.query("SELECT * FROM delegations ORDER BY name"),
+    pool.query("SELECT a.*,d.name AS delegation FROM athletes a JOIN delegations d ON d.id=a.delegation_id ORDER BY d.name,a.last_name,a.first_name"),
+    pool.query("SELECT r.*,a.first_name,a.last_name,e.name AS event FROM athlete_event_registrations r JOIN athletes a ON a.id=r.athlete_id JOIN events e ON e.id=r.event_id ORDER BY e.name,a.last_name"),
+    pool.query("SELECT p.*,s.name AS sport FROM scoring_profiles p LEFT JOIN sports s ON s.id=p.sport_id ORDER BY p.competition_type,p.name"),
+    pool.query("SELECT r.*,p.name AS profile_name FROM scoring_profile_rules r JOIN scoring_profiles p ON p.id=r.profile_id ORDER BY p.name,r.place"),
+    pool.query("SELECT a.*,e.name AS event,p.name AS profile_name,p.competition_type FROM event_scoring_assignments a JOIN events e ON e.id=a.event_id JOIN scoring_profiles p ON p.id=a.profile_id ORDER BY e.name"),
+    pool.query("SELECT r.*,e.name AS event,a.first_name,a.last_name,d.name AS delegation FROM individual_results r JOIN events e ON e.id=r.event_id JOIN athletes a ON a.id=r.athlete_id JOIN delegations d ON d.id=a.delegation_id ORDER BY r.submitted_at DESC LIMIT 300"),
+    pool.query("SELECT r.*,e.name AS event,t.name AS team,d.name AS delegation FROM team_results r JOIN events e ON e.id=r.event_id JOIN teams t ON t.id=r.team_id LEFT JOIN delegations d ON d.id=t.delegation_id ORDER BY r.submitted_at DESC LIMIT 300")
+  ]);
+  res.json({delegations:delegations.rows,athletes:athletes.rows,registrations:registrations.rows,profiles:profiles.rows,profileRules:profileRules.rows,assignments:assignments.rows,individualResults:individualResults.rows,teamResults:teamResults.rows});
+});
+
+app.post("/api/provincial/admin", identify, adminOnly, async (req,res) => {
+  const b=req.body||{}, action=String(b.action||"");
+  if(action==="delegation"){
+    const name=String(b.name||"").trim(); if(!name)return res.status(400).json({error:"Delegation name is required."});
+    const q=await pool.query("INSERT INTO delegations(name,code,color) VALUES($1,$2,$3) ON CONFLICT(name) DO UPDATE SET code=EXCLUDED.code,color=EXCLUDED.color,active=true RETURNING *",[name,String(b.code||"").trim(),String(b.color||"#D7A94B")]);
+    await audit(ADMIN,"provincial-create-delegation","delegation",q.rows[0].id,{name}); return res.json({ok:true,delegation:q.rows[0]});
+  }
+  if(action==="athlete"){
+    const delegationId=String(b.delegation_id||""),first=String(b.first_name||"").trim(),last=String(b.last_name||"").trim();
+    if(!delegationId||!first||!last)return res.status(400).json({error:"Delegation, first name and last name are required."});
+    const q=await pool.query("INSERT INTO athletes(delegation_id,athlete_no,first_name,middle_name,last_name,suffix,gender,birth_date,school) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *",[delegationId,String(b.athlete_no||"").trim()||null,first,String(b.middle_name||"").trim(),last,String(b.suffix||"").trim(),String(b.gender||"").trim(),b.birth_date||null,String(b.school||"").trim()]);
+    await audit(ADMIN,"provincial-create-athlete","athlete",q.rows[0].id,{delegation_id:delegationId}); return res.json({ok:true,athlete:q.rows[0]});
+  }
+  if(action==="register-athlete"){
+    const q=await pool.query("INSERT INTO athlete_event_registrations(athlete_id,event_id,category) VALUES($1,$2,$3) ON CONFLICT(athlete_id,event_id) DO UPDATE SET category=EXCLUDED.category,status='registered' RETURNING *",[b.athlete_id,b.event_id,String(b.category||"")]);
+    await audit(ADMIN,"provincial-register-athlete","athlete_registration",q.rows[0].id,{athlete_id:b.athlete_id,event_id:b.event_id}); return res.json({ok:true,registration:q.rows[0]});
+  }
+  if(action==="register-team"){
+    const q=await pool.query("INSERT INTO team_event_registrations(team_id,event_id) VALUES($1,$2) ON CONFLICT(team_id,event_id) DO UPDATE SET status='registered' RETURNING *",[b.team_id,b.event_id]);
+    await audit(ADMIN,"provincial-register-team","team_registration",q.rows[0].id,{team_id:b.team_id,event_id:b.event_id}); return res.json({ok:true,registration:q.rows[0]});
+  }
+  if(action==="scoring-profile"){
+    const type=String(b.competition_type||"");
+    if(!["individual","team"].includes(type)||!String(b.name||"").trim()||!Array.isArray(b.rules)||!b.rules.length)return res.status(400).json({error:"Provide a profile name, competition type and placement rules."});
+    const client=await pool.connect();
+    try{
+      await client.query("BEGIN");
+      const p=await client.query("INSERT INTO scoring_profiles(name,competition_type,sport_id,category,is_default) VALUES($1,$2,$3,$4,false) RETURNING *",[String(b.name).trim(),type,b.sport_id||null,String(b.category||"")]);
+      for(const r of b.rules){const place=Number(r.place),points=Number(r.points);if(!Number.isInteger(place)||place<1||place>20||!Number.isFinite(points)||points<0)throw new Error("Each scoring rule needs a placement from 1 to 20 and non-negative points.");await client.query("INSERT INTO scoring_profile_rules(profile_id,place,points,medal) VALUES($1,$2,$3,$4)",[p.rows[0].id,place,points,String(r.medal||"")]);}
+      await client.query("COMMIT"); await audit(ADMIN,"provincial-create-scoring-profile","scoring_profile",p.rows[0].id,{competition_type:type}); return res.json({ok:true,profile:p.rows[0]});
+    }catch(e){await client.query("ROLLBACK");throw e}finally{client.release()}
+  }
+  if(action==="assign-scoring"){
+    const type=String(b.competition_type||""); const p=await pool.query("SELECT id FROM scoring_profiles WHERE id=$1 AND competition_type=$2 AND active=true",[b.profile_id,type]);
+    if(!p.rowCount)return res.status(400).json({error:"Scoring profile does not match the event type."});
+    await pool.query("UPDATE events SET competition_type=$1 WHERE id=$2",[type,b.event_id]);
+    await pool.query("INSERT INTO event_scoring_assignments(event_id,profile_id,updated_by) VALUES($1,$2,$3) ON CONFLICT(event_id) DO UPDATE SET profile_id=EXCLUDED.profile_id,updated_by=EXCLUDED.updated_by,updated_at=now()",[b.event_id,b.profile_id,ADMIN]);
+    await audit(ADMIN,"provincial-assign-scoring","event",b.event_id,{profile_id:b.profile_id,competition_type:type}); return res.json({ok:true});
+  }
+  if(action==="submit-individual"||action==="submit-team"){
+    const type=action==="submit-individual"?"individual":"team",place=Number(b.place);
+    if(!Number.isInteger(place)||place<1||place>20)return res.status(400).json({error:"Placement must be between 1 and 20."});
+    const assignment=await pool.query("SELECT p.id FROM event_scoring_assignments a JOIN scoring_profiles p ON p.id=a.profile_id WHERE a.event_id=$1 AND p.competition_type=$2 AND p.active=true",[b.event_id,type]);
+    if(!assignment.rowCount)return res.status(400).json({error:"Assign an active matching scoring profile to this event first."});
+    const rule=await pool.query("SELECT points,medal FROM scoring_profile_rules WHERE profile_id=$1 AND place=$2",[assignment.rows[0].id,place]);
+    if(!rule.rowCount)return res.status(400).json({error:"The assigned scoring profile has no rule for this placement."});
+    let q;
+    if(type==="individual")q=await pool.query("INSERT INTO individual_results(event_id,athlete_id,place,points,medal,performance,remarks,submitted_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id",[b.event_id,b.athlete_id,place,rule.rows[0].points,rule.rows[0].medal,String(b.performance||"").slice(0,100),String(b.remarks||"").slice(0,500),ADMIN]);
+    else q=await pool.query("INSERT INTO team_results(event_id,team_id,place,points,medal,performance,remarks,submitted_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id",[b.event_id,b.team_id,place,rule.rows[0].points,rule.rows[0].medal,String(b.performance||"").slice(0,100),String(b.remarks||"").slice(0,500),ADMIN]);
+    await audit(ADMIN,"provincial-submit-"+type+"-result",type+"_result",q.rows[0].id,{event_id:b.event_id,place}); return res.json({ok:true,id:q.rows[0].id,status:"pending"});
+  }
+  if(action==="adjustment"){
+    const points=Number(b.points),reason=String(b.reason||"").trim();
+    if(!b.delegation_id||!Number.isFinite(points)||!reason)return res.status(400).json({error:"Delegation, valid points and reason are required."});
+    const q=await pool.query("INSERT INTO scoring_adjustments(delegation_id,points,reason,created_by) VALUES($1,$2,$3,$4) RETURNING id",[b.delegation_id,points,reason,ADMIN]);
+    await audit(ADMIN,"provincial-scoring-adjustment","scoring_adjustment",q.rows[0].id,{delegation_id:b.delegation_id,points,reason}); return res.json({ok:true});
+  }
+  return res.status(400).json({error:"Unknown provincial administration action."});
+});
+
+app.put("/api/provincial/admin", identify, adminOnly, async (req,res) => {
+  const b=req.body||{}, kind=String(b.kind||""), action=String(b.action||"");
+  if(!["approve","reject"].includes(action)||!["individual","team"].includes(kind))return res.status(400).json({error:"Choose a valid result type and approval action."});
+  const table=kind==="individual"?"individual_results":"team_results",status=action==="approve"?"approved":"rejected";
+  const q=await pool.query("UPDATE "+table+" SET status=$1,reviewed_by=$2,reviewed_at=now(),review_note=$3 WHERE id=$4 AND status='pending' RETURNING id",[status,ADMIN,String(b.note||""),b.id]);
+  if(!q.rowCount)return res.status(404).json({error:"Pending provincial result not found."});
+  await audit(ADMIN,"provincial-"+status+"-"+kind+"-result",kind+"_result",b.id,{note:String(b.note||"")}); return res.json({ok:true});
+});
+
 app.get("/api/admin", identify, adminOnly, async (_req, res) => {
   const [teams,sports,events,pending,tms,rules,invites,auditRows,allResults] = await Promise.all([
     pool.query("SELECT * FROM teams ORDER BY division,name"),
