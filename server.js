@@ -262,11 +262,11 @@ app.get("/api/results-reference.csv", identify, adminOnly, async (_req,res)=>{
  const lines=["Record Type,Sport,Event Name,Category,Division,Team Name","EVENT",...events.rows.map(e=>["EVENT",e.sport,e.name,e.category,e.division,""].map(q).join(",")),"TEAM",...teams.rows.map(t=>["TEAM","","","",t.division,t.name].map(q).join(","))];
  res.setHeader("Content-Type","text/csv; charset=utf-8");res.setHeader("Content-Disposition",'attachment; filename="Division_Athletic_Meet_Reference_List.csv"');res.send("\uFEFF"+lines.join("\r\n"));
 });
-app.get("/api/live", async (_req,res)=>{const q=await pool.query("SELECT value FROM app_settings WHERE key='live_bulletin'");res.json(q.rows[0]?.value||{title:"Division Athletic Meet",subtitle:"Official Live Coverage",venue:"",schedule:"",streamUrl:"",isLive:false})});
+app.get("/api/live", async (_req,res)=>{const q=await pool.query("SELECT value FROM app_settings WHERE key='live_bulletin'");res.json(q.rows[0]?.value||{title:"Provincial Athletic Meet",subtitle:"Official Live Coverage",venue:"",schedule:"",streamUrl:"",isLive:false})});
 app.put("/api/live", identify, adminOnly, async (req,res)=>{
  const b=req.body||{},url=String(b.streamUrl||"").trim();
  if(url&&!/^https?:\/\/(www\.)?(facebook\.com|fb\.watch)\//i.test(url))return res.status(400).json({error:"Use a public Facebook video or Facebook Live post URL."});
- const value={title:String(b.title||"Division Athletic Meet").slice(0,120),subtitle:String(b.subtitle||"Official Live Coverage").slice(0,180),venue:String(b.venue||"").slice(0,180),schedule:String(b.schedule||"").slice(0,180),streamUrl:url,isLive:!!b.isLive};
+ const value={title:String(b.title||"Provincial Athletic Meet").slice(0,120),subtitle:String(b.subtitle||"Official Live Coverage").slice(0,180),venue:String(b.venue||"").slice(0,180),schedule:String(b.schedule||"").slice(0,180),streamUrl:url,isLive:!!b.isLive};
  await pool.query("INSERT INTO app_settings(key,value,updated_at) VALUES('live_bulletin',$1::jsonb,now()) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value,updated_at=now()",[JSON.stringify(value)]);
  await audit(ADMIN,"live-bulletin-updated","settings",null,{isLive:value.isLive,hasStream:!!url});res.json({ok:true,value});
 });
@@ -275,4 +275,4 @@ app.get("/login", (_req,res) => res.sendFile(path.join(__dirname,"public","login
 app.get("*", (_req,res) => res.sendFile(path.join(__dirname,"public","index.html")));
 app.use((err,_req,res,_next) => { console.error(err); res.status(500).json({error:"An unexpected server error occurred."}); });
 const port = Number(process.env.PORT || 10000);
-init().then(() => app.listen(port, "0.0.0.0", () => console.log("Division Athletic Meet listening on " + port))).catch(e => { console.error("Database initialization failed",e); process.exit(1); });
+init().then(() => app.listen(port, "0.0.0.0", () => console.log("Provincial Athletic Meet listening on " + port))).catch(e => { console.error("Database initialization failed",e); process.exit(1); });
