@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Provincial Athletic Meet</title>
+<meta name="claude:search" content="Provincial athletic meet management system with a live championship scoreboard, medal tally and podium. Admins, coaches, tournament managers and staff log in to manage teams, sports, events, athletes, results, scoring rules and theme. Works on phone and laptop. Similar to a sports tally or school sports fest app.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);--p:#f5b301;--s:#1e6bff;--bg:#f3f6fb;--card:#fff;--tx:#0d1b2e;--mu:#5d6b82;--bd:#dbe3ef;--ov:.0}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#071426;--card:#0f2038;--tx:#eaf1ff;--mu:#93a4c0;--bd:#1f3556}}
+:root[data-theme="dark"]{--bg:#071426;--card:#0f2038;--tx:#eaf1ff;--mu:#93a4c0;--bd:#1f3556}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg) center/cover fixed;color:var(--tx);min-height:100vh}
+body::before{content:"";position:fixed;inset:0;background:var(--bg);opacity:var(--ov);z-index:-1}
+header{position:sticky;top:env(safe-area-inset-top,0px);z-index:20;display:flex;align-items:center;gap:12px;padding:10px 16px;background:linear-gradient(100deg,#071426,color-mix(in srgb,var(--s) 55%,#071426));color:#fff;flex-wrap:wrap}
+header::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);background:#071426;z-index:30}
+.logo{width:42px;height:42px;border-radius:12px;background:var(--p);display:grid;place-items:center;font-size:24px;overflow:hidden}.logo img{width:100%;height:100%;object-fit:cover}
+h1{font-size:1.05rem;margin:0;letter-spacing:.06em;text-transform:uppercase}small{color:var(--mu)}header small{color:#b9c8e6}
+nav{display:flex;gap:4px;margin-left:auto;flex-wrap:wrap}
+button,.btn{font:inherit;cursor:pointer;border:0;border-radius:10px;padding:8px 14px;background:var(--p);color:#111;font-weight:700;transition:transform .15s,box-shadow .15s}
+button:hover{transform:translateY(-2px);box-shadow:0 6px 16px #0003}button.g{background:#ffffff22;color:inherit}button.o{background:transparent;border:1px solid var(--bd);color:var(--tx)}button.d{background:#e5384f;color:#fff}button.on{background:var(--p);color:#111}
+main{max-width:1150px;margin:0 auto;padding:16px}
+.hero{border-radius:20px;padding:28px 22px;color:#fff;background:radial-gradient(circle at 85% 20%,color-mix(in srgb,var(--p) 45%,transparent),transparent 45%),linear-gradient(135deg,#071426,var(--s));position:relative;overflow:hidden}
+.hero h2{font-size:clamp(1.6rem,5vw,2.8rem);margin:4px 0;font-style:italic;letter-spacing:.03em}.hero .lead{display:inline-block;margin-top:10px;background:#0006;border:1px solid var(--p);border-radius:14px;padding:10px 16px}
+.hero::after{content:"";position:absolute;width:260px;height:260px;border-radius:50%;border:30px solid #ffffff12;right:-60px;bottom:-90px;animation:spin 14s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.tick{overflow:hidden;white-space:nowrap;background:#0b1d36;color:#ffd75e;border-radius:10px;margin:12px 0;padding:8px 0}.tick span{display:inline-block;padding-left:100%;animation:mq 28s linear infinite}@keyframes mq{to{transform:translateX(-100%)}}
+.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin:12px 0}
+.stat,.card{background:var(--card);border:1px solid var(--bd);border-radius:16px;padding:14px;transition:transform .2s}.stat:hover{transform:translateY(-4px) rotate(-.4deg)}
+.stat b{display:block;font-size:2rem;color:var(--s)}
+.card{margin:12px 0}.card h3{margin:0 0 10px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.tw{overflow-x:auto}table{width:100%;border-collapse:collapse;min-width:520px}th,td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--bd);font-size:.92rem}th{font-size:.72rem;letter-spacing:.08em;color:var(--mu);text-transform:uppercase}tbody tr:hover{background:color-mix(in srgb,var(--p) 12%,transparent)}
+.rk{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--s);color:#fff;font-weight:800}tr:nth-child(1) .rk{background:#f5b301;color:#111}
+.pod{display:flex;align-items:flex-end;justify-content:center;gap:10px;height:200px}.pod div{flex:1;max-width:150px;text-align:center;border-radius:12px 12px 0 0;background:linear-gradient(var(--p),color-mix(in srgb,var(--p) 40%,var(--s)));color:#111;font-weight:700;padding-top:8px;height:0;animation:up 1s forwards;font-size:.85rem}
+@keyframes up{to{height:var(--h)}}
+.tabs{display:flex;gap:6px;overflow-x:auto;padding-bottom:6px}.tabs button{white-space:nowrap}
+.pill{padding:2px 9px;border-radius:99px;font-size:.75rem;font-weight:700;background:var(--bd)}.pill.ok{background:#1db95433;color:#1db954}.pill.wait{background:#f5b30133;color:#c88a00}
+dialog{border:1px solid var(--bd);border-radius:18px;background:var(--card);color:var(--tx);width:min(460px,94vw);padding:18px}dialog::backdrop{background:#000a}
+label{display:block;font-size:.8rem;font-weight:700;margin:10px 0 4px;color:var(--mu)}input,select,textarea{width:100%;padding:9px;border-radius:9px;border:1px solid var(--bd);background:var(--bg);color:var(--tx);font:inherit}input[type=color]{height:40px;padding:2px}
+.row{display:flex;gap:8px;justify-content:flex-end;margin-top:14px;flex-wrap:wrap}.fl{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.res{display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--bd)}.med{font-size:1.5rem}
+@media(max-width:640px){nav{margin-left:0;width:100%}header{padding:8px 10px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
+</style></head><body>
+<header><div class="logo" id="lg">🏆</div><div><h1 id="ttl">Provincial Athletic Meet</h1><small id="tg">Official championship tally</small></div>
+<nav id="nav"></nav></header>
+<main id="app"></main>
+<dialog id="dlg"></dialog>
+<script>
+const $=s=>document.querySelector(s),uid=()=>Math.random().toString(36).slice(2,9),KEY="dam_v2";
+const esc=t=>String(t??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const seed=()=>{const t=["North High","South Academy","East Central","West Valley","Riverside"].map((n,i)=>({id:"t"+i,name:n,group:"Secondary"}));
+const sp=[["Athletics","🏃"],["Basketball","🏀"],["Volleyball","🏐"],["Swimming","🏊"]].map((a,i)=>({id:"s"+i,name:a[0],icon:a[1]}));
+const ev=[["s0","100m Dash","Boys"],["s0","100m Dash","Girls"],["s1","Basketball","Boys"],["s2","Volleyball","Girls"],["s3","50m Freestyle","Boys"]].map((a,i)=>({id:"e"+i,sport:a[0],name:a[1],cat:a[2]}));
+const r=[["e0","t0",1],["e0","t1",2],["e0","t2",3],["e1","t1",1],["e1","t0",2],["e1","t3",3],["e2","t2",1],["e2","t0",2],["e2","t4",3],["e3","t3",1],["e3","t1",2]].map((a,i)=>({id:"r"+i,event:a[0],team:a[1],place:a[2],status:"approved"}));
+return{teams:t,sports:sp,events:ev,results:r,athletes:[{id:"a1",name:"Juan Dela Cruz",team:"t0",sport:"s0",gender:"Male",no:"07"}],
+users:[{id:"u0",name:"Administrator",username:"admin",password:"admin123",role:"admin"},{id:"u1",name:"Tournament Manager",username:"tm1",password:"tm12345",role:"tm",events:["e0","e1"]},{id:"u2",name:"Coach North",username:"coach1",password:"coach123",role:"coach",team:"t0"},{id:"u3",name:"Staff",username:"staff1",password:"staff123",role:"staff"}],
+points:[10,8,6,4,2,1],theme:{title:"Provincial Athletic Meet",tag:"Official championship tally",p:"#f5b301",s:"#1e6bff",ov:0,mode:"auto"},audit:[]}};
+let S;try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}S=S||seed();
+let me=null;try{me=JSON.parse(sessionStorage.getItem("dam_me"))}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){alert("Storage full: use smaller images or export a backup.")}};
+const log=a=>{S.audit.unshift({t:new Date().toLocaleString(),u:me?me.username:"-",a});S.audit=S.audit.slice(0,100)};
+const nm=(c,id)=>(S[c].find(x=>x.id===id)||{}).name||"—";
+const evn=id=>{const e=S.events.find(x=>x.id===id);return e?`${e.name} (${e.cat})`:"—"};
+const F={teams:[["name","Team / School","text"],["group","Division / Group","text"]],
+sports:[["name","Sport","text"],["icon","Icon (emoji)","text"]],
+events:[["sport","Sport","sel:sports"],["name","Event","text"],["cat","Category","text"]],
+athletes:[["name","Full name","text"],["team","Team","sel:teams"],["sport","Sport","sel:sports"],["gender","Gender","opt:Male,Female,Mixed"],["no","Jersey / ID no.","text"]],
+users:[["name","Full name","text"],["username","Username","text"],["password","Password","pw"],["role","Role","opt:admin,tm,coach,staff"],["team","Team (coach)","sel:teams"],["events","Assigned events (TM)","multi:events"]],
+results:[["event","Event","sel:events"],["team","Team","sel:teams"],["place","Placement","num"],["score","Score / time","text"],["pts","Points override","num"],["note","Remarks","text"]]};
+const L={teams:"Team",sports:"Sport",events:"Event",athletes:"Athlete",users:"Account",results:"Result"};
+const show=(en,r,f)=>{const[k,,t]=f,v=r[k];if(t.startsWith("sel:"))return esc(t==="sel:events"?evn(v):nm(t.slice(4),v));if(t.startsWith("multi"))return(v||[]).length+" assigned";if(t==="pw")return"••••••";return esc(v)};
+function standings(){const m={};S.teams.forEach(t=>m[t.id]={t,g:0,s:0,b:0,p:0});
+S.results.filter(r=>r.status==="approved"&&m[r.team]).forEach(r=>{const x=m[r.team];if(r.place==1)x.g++;if(r.place==2)x.s++;if(r.place==3)x.b++;x.p+=r.pts!=null&&r.pts!==""?+r.pts:(S.points[r.place-1]||0)});
+return Object.values(m).sort((a,b)=>b.p-a.p||b.g-a.g||b.s-a.s||b.b-a.b)}
+function theme(){const T=S.theme,d=document.documentElement;d.style.setProperty("--p",T.p);d.style.setProperty("--s",T.s);d.style.setProperty("--ov",T.ov);
+T.mode==="auto"?d.removeAttribute("data-theme"):d.dataset.theme=T.mode;document.body.style.backgroundImage=T.bg?`url(${T.bg})`:"";
+$("#ttl").textContent=T.title;$("#tg").textContent=T.tag;$("#lg").innerHTML=T.logo?`<img src="${T.logo}" alt="">`:"🏆";document.title=T.title}
+let view="home",atab=null;
+const TABS={admin:["review","results","teams","sports","events","athletes","users","scoring","theme","data"],tm:["results"],coach:["athletes"],staff:["athletes","results"]};
+const TL={review:"✅ Approvals",results:"🏅 Results",teams:"🏫 Teams",sports:"⚽ Sports",events:"📅 Events",athletes:"🏃 Athletes",users:"👥 Accounts",scoring:"🔢 Scoring",theme:"🎨 Theme",data:"💾 Data & Audit"};
+function nav(){$("#nav").innerHTML=[["home","🏆 Tally"],["results","⚡ Results"],["roster","🏃 Athletes"]].map(a=>`<button class="${view===a[0]?"on":"g"}" data-v="${a[0]}">${a[1]}</button>`).join("")+
+(me?`<button class="${view==="panel"?"on":"g"}" data-v="panel">⚙ ${esc(me.role)}</button><button class="g" data-v="out">Sign out</button>`:`<button class="g" data-v="login">🔐 Login</button>`)}
+function home(){const st=standings(),ap=S.results.filter(r=>r.status==="approved"),top=st[0],has=ap.length>0;
+const tk=ap.slice(-6).reverse().map(r=>`🏅 ${["","🥇","🥈","🥉"][r.place]||r.place+"th"} ${nm("teams",r.team)} — ${evn(r.event)}`).join("   ·   ")||"Official results appear after approval";
+const pd=st.slice(0,3),ord=[1,0,2].filter(i=>pd[i]),hh=[100,140,170];
+return`<section class="hero"><small style="color:#ffd75e">THE ROAD TO THE PODIUM</small><h2>ONE PROVINCE. ONE CHAMPION.</h2><div class="lead">CURRENT LEADER<br><b style="font-size:1.4rem">${has?esc(top.t.name):"Awaiting results"}</b>${has?` · ${top.p} pts`:""}</div></section>
+<div class="tick"><span>${esc(tk)}</span></div>
+<div class="grid">${[["Teams",S.teams.length],["Events",S.events.length],["Results",ap.length],["Gold medals",ap.filter(r=>r.place==1).length]].map(a=>`<div class="stat"><small>${a[0]}</small><b data-n="${a[1]}">0</b></div>`).join("")}</div>
+<div class="card"><h3>🥇 Podium</h3><div class="pod">${ord.map(i=>`<div style="--h:${hh[2-i]}px">${["🥇","🥈","🥉"][i]}<br>${esc(pd[i].t.name)}<br>${pd[i].p} pts</div>`).join("")||"<small>No podium yet.</small>"}</div></div>
+<div class="card"><h3>Overall team standing</h3><div class="tw"><table><thead><tr><th>Rank</th><th>School / delegation</th><th>🥇</th><th>🥈</th><th>🥉</th><th>Points</th></tr></thead><tbody>${st.map((x,i)=>`<tr><td><span class="rk">${i+1}</span></td><td><b>${esc(x.t.name)}</b><br><small>${esc(x.t.group)}</small></td><td>${x.g}</td><td>${x.s}</td><td>${x.b}</td><td><b>${x.p}</b></td></tr>`).join("")}</tbody></table></div></div>`}
+function resultsV(){const by={};S.results.filter(r=>r.status==="approved").forEach(r=>(by[r.event]=by[r.event]||[]).push(r));
+return`<div class="card"><h3>Event results & winners <small>approved only</small></h3>${Object.keys(by).map(e=>`<h4 style="margin:14px 0 4px">${esc(evn(e))}</h4>`+by[e].sort((a,b)=>a.place-b.place).map(r=>`<div class="res"><span class="med">${["","🥇","🥈","🥉"][r.place]||r.place}</span><b>${esc(nm("teams",r.team))}</b><small>${esc(r.score||"")}</small></div>`).join("")).join("")||"<small>No approved results yet.</small>"}</div>`}
+function roster(q=""){const l=S.athletes.filter(a=>(a.name+nm("teams",a.team)).toLowerCase().includes(q.toLowerCase()));
+return`<div class="card"><h3>Athletes <input id="q" placeholder="Search name or team" style="max-width:240px" value="${esc(q)}"></h3><div class="tw"><table><thead><tr><th>No.</th><th>Name</th><th>Team</th><th>Sport</th></tr></thead><tbody>${l.map(a=>`<tr><td>${esc(a.no)}</td><td><b>${esc(a.name)}</b></td><td>${esc(nm("teams",a.team))}</td><td>${esc(nm("sports",a.sport))}</td></tr>`).join("")}</tbody></table></div></div>`}
+function allowed(en,r){if(me.role==="admin")return true;if(me.role==="staff")return false;if(me.role==="tm")return en==="results"&&(me.events||[]).includes(r.event);if(me.role==="coach")return en==="athletes"&&r.team===me.team;return false}
+function list(en){const ro=me.role==="staff";let rows=S[en];if(me.role==="coach")rows=rows.filter(r=>r.team===me.team);if(me.role==="tm")rows=rows.filter(r=>(me.events||[]).includes(r.event));
+const cols=F[en].filter(f=>!(en==="users"&&f[0]==="events")&&!(en==="results"&&["pts","note"].includes(f[0])));
+return`<div class="card"><h3>${L[en]}s (${rows.length}) ${ro?"":`<button data-add="${en}">＋ Add ${L[en]}</button>`}</h3><div class="tw"><table><thead><tr>${cols.map(f=>`<th>${f[1]}</th>`).join("")}${en==="results"?"<th>Status</th>":""}<th></th></tr></thead><tbody>${rows.map(r=>`<tr>${cols.map(f=>`<td>${show(en,r,f)}</td>`).join("")}${en==="results"?`<td><span class="pill ${r.status==="approved"?"ok":"wait"}">${r.status}</span></td>`:""}<td class="fl">${allowed(en,r)?`<button class="o" data-ed="${en}|${r.id}">Edit</button><button class="d" data-del="${en}|${r.id}">Delete</button>`:""}</td></tr>`).join("")}</tbody></table></div></div>`}
+function panel(){const tabs=TABS[me.role];atab=tabs.includes(atab)?atab:tabs[0];const T=S.theme;let b="";
+if(atab==="review"){const p=S.results.filter(r=>r.status==="pending");b=`<div class="card"><h3>Awaiting approval (${p.length})</h3>${p.map(r=>`<div class="res"><div style="flex:1"><b>${esc(nm("teams",r.team))}</b> — place ${r.place}<br><small>${esc(evn(r.event))}</small></div><button data-ap="${r.id}">Approve</button><button class="d" data-del="results|${r.id}">Reject</button></div>`).join("")||"<small>Nothing pending.</small>"}</div>`}
+else if(atab==="scoring")b=`<div class="card"><h3>Points per placement</h3><div class="grid">${S.points.map((p,i)=>`<div><label>Place ${i+1}</label><input type="number" data-pt="${i}" value="${p}"></div>`).join("")}</div><div class="row"><button class="o" data-ptadd>＋ Add place</button><button class="o" data-ptdel>− Remove last</button><button data-ptsave>Save scoring</button></div></div>`;
+else if(atab==="theme")b=`<div class="card"><h3>Branding & theme</h3><form id="th"><label>Title</label><input name="title" value="${esc(T.title)}"><label>Tagline</label><input name="tag" value="${esc(T.tag)}"><div class="fl"><div><label>Primary</label><input type="color" name="p" value="${T.p}"></div><div><label>Secondary</label><input type="color" name="s" value="${T.s}"></div></div><label>Mode</label><select name="mode">${["auto","light","dark"].map(m=>`<option ${T.mode===m?"selected":""}>${m}</option>`).join("")}</select><label>Background darkness / overlay (0–1)</label><input type="number" step=".05" min="0" max="1" name="ov" value="${T.ov}"><label>Logo image</label><input type="file" accept="image/*" id="fl"><label>Background image</label><input type="file" accept="image/*" id="fb"><div class="row"><button type="button" class="o" id="thr">Reset theme</button><button>Save theme</button></div></form></div>`;
+else if(atab==="data")b=`<div class="card"><h3>Backup</h3><div class="fl"><button id="ex">Export JSON</button><button class="o" id="im">Import JSON</button><button class="d" id="rs">Reset all data</button></div></div><div class="card"><h3>Audit trail</h3>${S.audit.map(a=>`<div class="res"><small>${a.t}</small><b>${esc(a.u)}</b>${esc(a.a)}</div>`).join("")||"<small>No activity.</small>"}</div>`;
+else b=list(atab);
+return`<div class="tabs">${tabs.map(t=>`<button class="${t===atab?"on":"o"}" data-tab="${t}">${TL[t]}</button>`).join("")}</div>`+b}
+function render(){nav();let h="";if(view==="home")h=home();else if(view==="results")h=resultsV();else if(view==="roster")h=roster();else if(view==="panel"&&me)h=panel();else view="home",h=home();$("#app").innerHTML=h;
+document.querySelectorAll("[data-n]").forEach(e=>{const n=+e.dataset.n;let i=0;const t=setInterval(()=>{i+=Math.max(1,Math.ceil(n/20));if(i>=n){i=n;clearInterval(t)}e.textContent=i},40)})}
+function form(en,id){const r=S[en].find(x=>x.id===id)||{},d=$("#dlg");
+d.innerHTML=`<form method="dialog" id="f"><h3>${id?"Edit":"Add"} ${L[en]}</h3>${F[en].filter(f=>!(me.role==="coach"&&f[0]==="team")).map(([k,l,t])=>{const v=r[k]??"";let i;
+if(t.startsWith("sel:")){let o=S[t.slice(4)];if(me.role==="tm"&&t==="sel:events")o=o.filter(e=>(me.events||[]).includes(e.id));i=`<select name="${k}"><option value="">—</option>${o.map(x=>`<option value="${x.id}" ${x.id===v?"selected":""}>${esc(t==="sel:events"?evn(x.id):x.name)}</option>`).join("")}</select>`}
+else if(t.startsWith("opt:"))i=`<select name="${k}">${t.slice(4).split(",").map(o=>`<option ${o===v?"selected":""}>${o}</option>`).join("")}</select>`;
+else if(t.startsWith("multi"))i=`<select name="${k}" multiple size="5">${S[t.slice(6)].map(x=>`<option value="${x.id}" ${(v||[]).includes(x.id)?"selected":""}>${esc(evn(x.id))}</option>`).join("")}</select>`;
+else i=`<input name="${k}" type="${t==="num"?"number":t==="pw"?"text":"text"}" value="${esc(v)}">`;return`<label>${l}</label>${i}`}).join("")}<div class="row"><button type="button" class="o" id="cx">Cancel</button><button>Save</button></div></form>`;
+d.showModal();$("#cx").onclick=()=>d.close();
+$("#f").onsubmit=e=>{e.preventDefault();const fd=new FormData(e.target),o={};F[en].forEach(([k,,t])=>{if(me.role==="coach"&&k==="team")return;o[k]=t.startsWith("multi")?fd.getAll(k):t==="num"?(fd.get(k)===""?null:+fd.get(k)):fd.get(k)});
+if(me.role==="coach")o.team=me.team;
+if(!(o.name||o.event||o.team)){alert("Please fill in the required fields.");return}
+if(en==="users"&&(!o.username||!o.password||o.password.length<6)){alert("Username and a password of 6+ characters are required.");return}
+if(en==="results"){if(!o.place||o.place<1){alert("Placement is required.");return}o.status=me.role==="admin"?"approved":"pending"}
+if(id)Object.assign(r,o);else S[en].push({id:uid(),...o});log((id?"Edited ":"Added ")+L[en]+" "+(o.name||""));save();d.close();render()}}
+document.addEventListener("click",e=>{const t=e.target.closest("button");if(!t)return;const D=t.dataset;
+if(D.v){if(D.v==="out"){me=null;sessionStorage.removeItem("dam_me");view="home"}else if(D.v==="login")return login();else view=D.v;render()}
+else if(D.tab){atab=D.tab;render()}else if(D.add)form(D.add);else if(D.ed){const[a,b]=D.ed.split("|");form(a,b)}
+else if(D.del){const[a,b]=D.del.split("|");if(confirm("Delete this record? This cannot be undone.")){S[a]=S[a].filter(x=>x.id!==b);log("Deleted "+L[a]);save();render()}}
+else if(D.ap){S.results.find(r=>r.id===D.ap).status="approved";log("Approved result");save();render()}
+else if("ptadd"in D){S.points.push(1);save();render()}else if("ptdel"in D){S.points.pop();save();render()}
+else if("ptsave"in D){S.points=[...document.querySelectorAll("[data-pt]")].map(i=>+i.value||0);log("Updated scoring");save();alert("Scoring saved.");render()}
+else if(t.id==="ex"){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(S)],{type:"application/json"}));a.download="athletic-meet-backup.json";a.click()}
+else if(t.id==="im"){const i=document.createElement("input");i.type="file";i.onchange=()=>i.files[0].text().then(x=>{try{S=JSON.parse(x);save();theme();render()}catch(_){alert("Invalid backup file.")}});i.click()}
+else if(t.id==="rs"&&confirm("Reset EVERYTHING to sample data?")){S=seed();save();theme();render()}
+else if(t.id==="thr"){Object.assign(S.theme,seed().theme);delete S.theme.logo;delete S.theme.bg;save();theme();render()}});
+document.addEventListener("submit",e=>{if(e.target.id==="th"){e.preventDefault();const f=new FormData(e.target);["title","tag","p","s","mode"].forEach(k=>S.theme[k]=f.get(k));S.theme.ov=+f.get("ov");log("Updated theme");save();theme();alert("Theme saved.")}});
+document.addEventListener("change",e=>{const i=e.target;if(i.id==="fl"||i.id==="fb"){const f=i.files[0];if(!f)return;if(f.size>1.2e6){alert("Image too large (max ~1 MB).");return}const r=new FileReader();r.onload=()=>{S.theme[i.id==="fl"?"logo":"bg"]=r.result;save();theme()};r.readAsDataURL(f)}});
+document.addEventListener("input",e=>{if(e.target.id==="q"){$("#app").innerHTML=roster(e.target.value);const q=$("#q");q.focus();q.setSelectionRange(99,99)}});
+function login(){const d=$("#dlg");d.innerHTML=`<form id="lf"><h3>🔐 Sign in</h3><label>Username</label><input name="u" autocomplete="username"><label>Password</label><input name="p" type="password" autocomplete="current-password"><small id="er" style="color:#e5384f"></small><div class="row"><button type="button" class="o" id="cx">Cancel</button><button>Sign in</button></div><small>Demo: admin / admin123 — change it in Accounts.</small></form>`;d.showModal();$("#cx").onclick=()=>d.close();
+$("#lf").onsubmit=e=>{e.preventDefault();const f=new FormData(e.target),u=S.users.find(x=>x.username===f.get("u")&&x.password===f.get("p"));if(!u){$("#er").textContent="Wrong username or password.";return}me=u;try{sessionStorage.setItem("dam_me",JSON.stringify(u))}catch(_){}log("Signed in");save();d.close();view="panel";render()}}
+theme();render();
+</script></body></html>
