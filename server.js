@@ -213,6 +213,53 @@ app.put("/api/provincial/admin", identify, adminOnly, async (req,res) => {
   await audit(ADMIN,"provincial-"+status+"-"+kind+"-result",kind+"_result",b.id,{note:String(b.note||"")}); return res.json({ok:true});
 });
 
+
+app.get("/api/superadmin/roles",identify,adminOnly,async(_req,res)=>{
+ const [roles,permissions]=await Promise.all([pool.query("SELECT * FROM role_definitions ORDER BY is_system DESC,name"),pool.query("SELECT role_id,permission_key FROM role_permissions")]);
+ res.json({roles:roles.rows.map(r=>({...r,permissions:permissions.rows.filter(p=>p.role_id===r.id).map(p=>p.permission_key)}))});
+});
+app.post("/api/superadmin/roles",identify,adminOnly,async(req,res)=>{
+ const name=String(req.body?.name||"").trim(),description=String(req.body?.description||"").trim();
+ if(!name||name.length>60)return res.status(400).json({error:"Role name must be 1-60 characters."});
+ const q=await pool.query("INSERT INTO role_definitions(name,description,is_system) VALUES($1,$2,false) RETURNING *",[name,description]);
+ await audit(ADMIN,"create-role","role",q.rows[0].id,{name});res.json({ok:true,role:{...q.rows[0],permissions:[]}});
+});
+app.put("/api/superadmin/roles",identify,adminOnly,async(req,res)=>{
+ const id=String(req.body?.id||""),name=String(req.body?.name||"").trim(),description=String(req.body?.description||"").trim(),permissions=Array.isArray(req.body?.permissions)?req.body.permissions:[];
+ const allowed=new Set(["event.create","scoring.manage","live.view"]);
+ if(!id||!name||name.length>60||permissions.some(p=>!allowed.has(p)))return res.status(400).json({error:"Provide a valid role name and supported permissions."});
+ const q=await pool.query("UPDATE role_definitions SET name=$1,description=$2,updated_at=now() WHERE id=$3 AND is_system=false RETURNING id",[name,description,id]);
+ if(!q.rowCount)return res.status(404).json({error:"Custom role not found. System roles cannot be renamed here."});
+ await pool.query("DELETE FROM role_permissions WHERE role_id=$1",[id]);
+ for(const p of permissions)await pool.query("INSERT INTO role_permissions(role_id,permission_key) VALUES($1,$2)",[id,p]);
+ await audit(ADMIN,"update-role","role",id,{name,permissions});res.json({ok:true});
+});
+app.delete("/api/superadmin/roles",identify,adminOnly,async(req,res)=>{
+ const id=String(req.body?.id||"");
+ const used=await pool.query("SELECT 1 FROM tm_accounts WHERE role_id=$1 LIMIT 1",[id]);
+ if(used.rowCount)return res.status(409).json({error:"Reassign accounts before deleting this role."});
+ const q=await pool.query("DELETE FROM role_definitions WHERE id=$1 AND is_system=false RETURNING id",[id]);
+ if(!q.rowCount)return res.status(404).json({error:"Custom role not found or cannot be deleted."});
+ await audit(ADMIN,"delete-role","role",id);res.json({ok:true});
+});
+app.get("/api/superadmin/accounts",identify,adminOnly,async(_req,res)=>{
+ const q=await pool.query("SELECT a.email,a.display_name,a.active,a.role_id,r.name AS role_name,COALESCE((SELECT json_agg(sport_id) FROM tm_sport_assignments WHERE email=a.email),'[]'::json) AS sport_ids,COALESCE((SELECT json_agg(event_id) FROM tm_event_assignments WHERE email=a.email),'[]'::json) AS event_ids FROM tm_accounts a LEFT JOIN role_definitions r ON r.id=a.role_id ORDER BY a.display_name,a.email");
+ res.json({accounts:q.rows});
+});
+app.put("/api/superadmin/accounts",identify,adminOnly,async(req,res)=>{
+ const email=String(req.body?.email||"").trim().toLowerCase(),roleId=String(req.body?.role_id||"");
+ const sports=Array.isArray(req.body?.sport_ids)?req.body.sport_ids:[],events=Array.isArray(req.body?.event_ids)?req.body.event_ids:[];
+ if(!email||!roleId)return res.status(400).json({error:"Choose an account and role."});
+ const [account,role]=await Promise.all([pool.query("SELECT email FROM tm_accounts WHERE email=$1",[email]),pool.query("SELECT id FROM role_definitions WHERE id=$1",[roleId])]);
+ if(!account.rowCount||!role.rowCount)return res.status(404).json({error:"Account or role not found."});
+ await pool.query("UPDATE tm_accounts SET role_id=$1 WHERE email=$2",[roleId,email]);
+ await pool.query("DELETE FROM tm_sport_assignments WHERE email=$1",[email]);
+ await pool.query("DELETE FROM tm_event_assignments WHERE email=$1",[email]);
+ for(const id of sports)await pool.query("INSERT INTO tm_sport_assignments(email,sport_id) SELECT $1,id FROM sports WHERE id=$2 AND active=true ON CONFLICT DO NOTHING",[email,id]);
+ for(const id of events)await pool.query("INSERT INTO tm_event_assignments(email,event_id) SELECT $1,id FROM events WHERE id=$2 AND active=true ON CONFLICT DO NOTHING",[email,id]);
+ await audit(ADMIN,"assign-role-and-scope","tm_account",email,{role_id:roleId,sports,events});res.json({ok:true});
+});
+
 app.get("/api/admin", identify, adminOnly, async (_req, res) => {
   const [teams,sports,events,pending,tms,rules,invites,auditRows,allResults] = await Promise.all([
     pool.query("SELECT * FROM teams ORDER BY division,name"),
