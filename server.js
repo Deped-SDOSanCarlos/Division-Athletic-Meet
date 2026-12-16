@@ -427,7 +427,7 @@ app.post("/api/tm",identify,tmOnly,async(req,res)=>{
   const client=await pool.connect();
   try{
    await client.query("BEGIN");
-   const profile=await client.query("INSERT INTO scoring_profiles(name,competition_type,sport_id,category,is_default) VALUES($1,$2,$3,$4,false) RETURNING id",["TM "+req.user.email+" "+eventId,assigned.rows[0].competition_type,assigned.rows[0].sport_id,""]);
+   const profile=await client.query("INSERT INTO scoring_profiles(name,competition_type,sport_id,category,is_default) VALUES($1,$2,$3,$4,false) RETURNING id",["TM "+req.user.email+" "+eventId+" "+Date.now(),assigned.rows[0].competition_type,assigned.rows[0].sport_id,""]);
    const seen=new Set();
    for(const r of rules){const place=Number(r.place),points=Number(r.points);if(!Number.isInteger(place)||place<1||place>20||!Number.isFinite(points)||points<0||seen.has(place))throw new Error("Placements must be unique (1-20) with non-negative points.");seen.add(place);await client.query("INSERT INTO scoring_profile_rules(profile_id,place,points,medal) VALUES($1,$2,$3,$4)",[profile.rows[0].id,place,points,String(r.medal||"").slice(0,20)]);}
    await client.query("INSERT INTO event_scoring_assignments(event_id,profile_id,updated_by) VALUES($1,$2,$3) ON CONFLICT(event_id) DO UPDATE SET profile_id=EXCLUDED.profile_id,updated_by=EXCLUDED.updated_by,updated_at=now()",[eventId,profile.rows[0].id,req.user.email]);
