@@ -28,6 +28,8 @@ async function init() {
   await pool.query(migration);
   const provincialMigration = await sql.readFile(path.join(__dirname, "migrations/002_provincial_architecture.sql"), "utf8");
   await pool.query(provincialMigration);
+  const permissionsMigration = await sql.readFile(path.join(__dirname, "migrations/003_custom_roles_permissions.sql"), "utf8");
+  await pool.query(permissionsMigration);
   await pool.query("ALTER TABLE app_admins ADD COLUMN IF NOT EXISTS password_hash TEXT");
   await pool.query("ALTER TABLE tm_accounts ADD COLUMN IF NOT EXISTS password_hash TEXT");
   await pool.query("ALTER TABLE events ADD COLUMN IF NOT EXISTS active BOOLEAN NOT NULL DEFAULT true");
@@ -248,6 +250,9 @@ app.post("/api/admin", identify, adminOnly, async (req, res) => {
     const passwordHash = await bcrypt.hash(password, 12);
     await pool.query("INSERT INTO invited_users(email,display_name,active) VALUES($1,$2,true) ON CONFLICT(email) DO UPDATE SET display_name=EXCLUDED.display_name,active=true", [email,b.display_name || email]);
     await pool.query("INSERT INTO tm_accounts(email,display_name,password_hash,active) VALUES($1,$2,$3,true) ON CONFLICT(email) DO UPDATE SET display_name=EXCLUDED.display_name,password_hash=EXCLUDED.password_hash,active=true", [email,b.display_name || email,passwordHash]);
+    await pool.query("UPDATE tm_accounts SET role_id=COALESCE(role_id,(SELECT id FROM role_definitions WHERE name='Tournament Manager')) WHERE email=$1",[email]);
+    await pool.query("DELETE FROM tm_sport_assignments WHERE email=$1",[email]);
+    await pool.query("INSERT INTO tm_sport_assignments(email,sport_id) SELECT $1,e.sport_id FROM tm_event_assignments a JOIN events e ON e.id=a.event_id WHERE a.email=$1 AND e.sport_id IS NOT NULL ON CONFLICT DO NOTHING",[email]);
     await pool.query("DELETE FROM tm_event_assignments WHERE email=$1", [email]);
     for (const id of ids) await pool.query("INSERT INTO tm_event_assignments(email,event_id) VALUES($1,$2) ON CONFLICT DO NOTHING", [email,id]);
   } else if (action === "import-results") {
