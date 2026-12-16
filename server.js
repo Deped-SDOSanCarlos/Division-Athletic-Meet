@@ -90,7 +90,7 @@ app.post("/api/auth/logout", (_req, res) => { res.clearCookie("dam_session", { p
 app.get("/api/board", async (_req, res) => {
   const [teams, events, results, rules, settings] = await Promise.all([
     pool.query("SELECT id,name,division,color FROM teams WHERE active=true ORDER BY division,name"),
-    pool.query("SELECT e.id,e.name,e.category,e.division,e.status,s.name AS sport FROM events e LEFT JOIN sports s ON s.id=e.sport_id WHERE e.active=true ORDER BY s.name,e.name"),
+    pool.query("SELECT e.id,e.name,e.category,e.division,e.status,e.competition_type,s.name AS sport,p.name AS scoring_profile,COALESCE((SELECT json_agg(json_build_object('place',r.place,'points',r.points,'medal',r.medal) ORDER BY r.place) FROM event_scoring_assignments a JOIN scoring_profile_rules r ON r.profile_id=a.profile_id WHERE a.event_id=e.id),'[]'::json) AS scoring FROM events e LEFT JOIN sports s ON s.id=e.sport_id LEFT JOIN event_scoring_assignments a ON a.event_id=e.id LEFT JOIN scoring_profiles p ON p.id=a.profile_id WHERE e.active=true ORDER BY s.name,e.name"),
     pool.query("SELECT r.id,r.place,r.points,r.performance,r.remarks,r.reviewed_at,e.name AS event,e.category,e.division,t.name AS team,s.name AS sport FROM results r JOIN events e ON e.id=r.event_id JOIN teams t ON t.id=r.team_id LEFT JOIN sports s ON s.id=e.sport_id WHERE r.status='approved' ORDER BY r.reviewed_at DESC NULLS LAST,r.submitted_at DESC"),
     pool.query("SELECT place,points,medal FROM scoring_rules ORDER BY place"),
     pool.query("SELECT value FROM app_settings WHERE key='theme'")
@@ -403,7 +403,7 @@ app.get("/api/tm",identify,tmOnly,async(req,res)=>{
   pool.query("SELECT s.id,s.name FROM tm_sport_assignments a JOIN sports s ON s.id=a.sport_id WHERE a.email=$1 AND s.active=true ORDER BY s.name",[email]),
   pool.query("SELECT value FROM app_settings WHERE key='live_bulletin'")
  ]);
- res.json({tm:{email},events:events.rows,sports:sports.rows,live:live.rows[0]?.value||{}});
+ res.json({tm:{email},permissions:req.permissions,events:events.rows,sports:sports.rows,live:live.rows[0]?.value||{}});
 });
 app.post("/api/tm",identify,tmOnly,async(req,res)=>{
  const b=req.body||{},action=String(b.action||"");
