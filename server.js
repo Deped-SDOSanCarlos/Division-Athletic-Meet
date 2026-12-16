@@ -300,10 +300,10 @@ app.post("/api/admin", identify, adminOnly, async (req, res) => {
     await pool.query("INSERT INTO invited_users(email,display_name,active) VALUES($1,$2,true) ON CONFLICT(email) DO UPDATE SET display_name=EXCLUDED.display_name,active=true", [email,b.display_name || email]);
     await pool.query("INSERT INTO tm_accounts(email,display_name,password_hash,active) VALUES($1,$2,$3,true) ON CONFLICT(email) DO UPDATE SET display_name=EXCLUDED.display_name,password_hash=EXCLUDED.password_hash,active=true", [email,b.display_name || email,passwordHash]);
     await pool.query("UPDATE tm_accounts SET role_id=COALESCE(role_id,(SELECT id FROM role_definitions WHERE name='Tournament Manager')) WHERE email=$1",[email]);
-    await pool.query("DELETE FROM tm_sport_assignments WHERE email=$1",[email]);
-    await pool.query("INSERT INTO tm_sport_assignments(email,sport_id) SELECT $1,e.sport_id FROM tm_event_assignments a JOIN events e ON e.id=a.event_id WHERE a.email=$1 AND e.sport_id IS NOT NULL ON CONFLICT DO NOTHING",[email]);
     await pool.query("DELETE FROM tm_event_assignments WHERE email=$1", [email]);
     for (const id of ids) await pool.query("INSERT INTO tm_event_assignments(email,event_id) VALUES($1,$2) ON CONFLICT DO NOTHING", [email,id]);
+    await pool.query("DELETE FROM tm_sport_assignments WHERE email=$1",[email]);
+    await pool.query("INSERT INTO tm_sport_assignments(email,sport_id) SELECT $1,e.sport_id FROM tm_event_assignments a JOIN events e ON e.id=a.event_id WHERE a.email=$1 AND e.sport_id IS NOT NULL ON CONFLICT DO NOTHING",[email]);
   } else if (action === "import-results") {
     const rows=Array.isArray(b.rows)?b.rows:[];
     if(!rows.length)return res.status(400).json({error:"No result rows were supplied."});
