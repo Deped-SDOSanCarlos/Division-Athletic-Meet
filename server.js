@@ -30,6 +30,8 @@ async function init() {
   await pool.query(provincialMigration);
   const permissionsMigration = await sql.readFile(path.join(__dirname, "migrations/003_custom_roles_permissions.sql"), "utf8");
   await pool.query(permissionsMigration);
+  const videoMigration = await sql.readFile(path.join(__dirname, "migrations/004_live_video.sql"), "utf8");
+  await pool.query(videoMigration);
   await pool.query("ALTER TABLE app_admins ADD COLUMN IF NOT EXISTS password_hash TEXT");
   await pool.query("ALTER TABLE tm_accounts ADD COLUMN IF NOT EXISTS password_hash TEXT");
   await pool.query("ALTER TABLE events ADD COLUMN IF NOT EXISTS active BOOLEAN NOT NULL DEFAULT true");
@@ -455,13 +457,39 @@ app.get("/api/results-reference.csv", identify, adminOnly, async (_req,res)=>{
  const lines=["Record Type,Sport,Event Name,Category,Division,Team Name","EVENT",...events.rows.map(e=>["EVENT",e.sport,e.name,e.category,e.division,""].map(q).join(",")),"TEAM",...teams.rows.map(t=>["TEAM","","","",t.division,t.name].map(q).join(","))];
  res.setHeader("Content-Type","text/csv; charset=utf-8");res.setHeader("Content-Disposition",'attachment; filename="Division_Athletic_Meet_Reference_List.csv"');res.send("\uFEFF"+lines.join("\r\n"));
 });
-app.get("/api/live", async (_req,res)=>{const q=await pool.query("SELECT value FROM app_settings WHERE key='live_bulletin'");res.json(q.rows[0]?.value||{title:"Provincial Athletic Meet",subtitle:"Official Live Coverage",venue:"",schedule:"",streamUrl:"",isLive:false})});
+app.get("/api/live", async (_req,res)=>{const [q,v]=await Promise.all([pool.query("SELECT value FROM app_settings WHERE key='live_bulletin'"),pool.query("SELECT file_name,size_bytes,updated_at FROM live_bulletin_video WHERE id=1")]);res.json({...((q.rows[0]?.value)||{title:"Provincial Athletic Meet",subtitle:"Official Live Coverage",venue:"",schedule:"",streamUrl:"",isLive:false}),videoAvailable:!!v.rowCount,videoFileName:v.rows[0]?.file_name||"",videoSize:v.rows[0]?.size_bytes||0,videoUpdatedAt:v.rows[0]?.updated_at||null})});
 app.put("/api/live", identify, adminOnly, async (req,res)=>{
  const b=req.body||{},url=String(b.streamUrl||"").trim();
  if(url&&!/^https?:\/\/(www\.)?(facebook\.com|fb\.watch)\//i.test(url))return res.status(400).json({error:"Use a public Facebook video or Facebook Live post URL."});
  const value={title:String(b.title||"Provincial Athletic Meet").slice(0,120),subtitle:String(b.subtitle||"Official Live Coverage").slice(0,180),venue:String(b.venue||"").slice(0,180),schedule:String(b.schedule||"").slice(0,180),streamUrl:url,isLive:!!b.isLive};
  await pool.query("INSERT INTO app_settings(key,value,updated_at) VALUES('live_bulletin',$1::jsonb,now()) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value,updated_at=now()",[JSON.stringify(value)]);
  await audit(ADMIN,"live-bulletin-updated","settings",null,{isLive:value.isLive,hasStream:!!url});res.json({ok:true,value});
+});
+// Store the uploaded MP4 in PostgreSQL so it survives Render restarts and deployments.
+app.post("/api/live/video", identify, adminOnly, express.raw({type:["video/mp4","application/octet-stream"],limit:"40mb"}), async (req,res)=>{
+ const data=req.body;
+ if(!Buffer.isBuffer(data)||!data.length)return res.status(400).json({error:"Choose an MP4 video to upload."});
+ if(data.length>40*1024*1024)return res.status(413).json({error:"Video must be 40 MB or smaller."});
+ const mime=String(req.headers["content-type"]||"");
+ if(mime!=="video/mp4"&&mime!=="application/octet-stream")return res.status(415).json({error:"Only MP4 video files are supported."});
+ const name=String(req.headers["x-file-name"]||"live-bulletin.mp4").replace(/[^a-zA-Z0-9._-]/g,"_").slice(0,120);
+ await pool.query("INSERT INTO live_bulletin_video(id,file_name,mime_type,size_bytes,video_data,updated_at,updated_by) VALUES(1,$1,'video/mp4',$2,$3,now(),$4) ON CONFLICT(id) DO UPDATE SET file_name=EXCLUDED.file_name,mime_type=EXCLUDED.mime_type,size_bytes=EXCLUDED.size_bytes,video_data=EXCLUDED.video_data,updated_at=now(),updated_by=EXCLUDED.updated_by",[name,data.length,data,req.user.email]);
+ await audit(ADMIN,"live-video-uploaded","live_bulletin_video","1",{file_name:name,size_bytes:data.length});
+ res.json({ok:true,fileName:name,sizeBytes:data.length});
+});
+app.delete("/api/live/video", identify, adminOnly, async (_req,res)=>{
+ const q=await pool.query("DELETE FROM live_bulletin_video WHERE id=1 RETURNING file_name");
+ if(q.rowCount)await audit(ADMIN,"live-video-removed","live_bulletin_video","1",{file_name:q.rows[0].file_name});
+ res.json({ok:true,removed:!!q.rowCount});
+});
+app.get("/api/live/video", async (req,res)=>{
+ const q=await pool.query("SELECT mime_type,file_name,size_bytes,video_data FROM live_bulletin_video WHERE id=1");
+ if(!q.rowCount)return res.status(404).send("No bulletin video uploaded.");
+ const row=q.rows[0],data=row.video_data,total=data.length;
+ res.setHeader("Content-Type",row.mime_type);res.setHeader("Accept-Ranges","bytes");res.setHeader("Cache-Control","public, max-age=300");res.setHeader("Content-Disposition",'inline; filename="'+row.file_name.replace(/["\\]/g,"")+'"');
+ const range=req.headers.range;
+ if(range){const match=/^bytes=(\\d*)-(\\d*)$/.exec(range);if(!match)return res.status(416).end();let start=match[1]?Number(match[1]):Math.max(0,total-Number(match[2]||0));let end=match[2]&&match[1]?Number(match[2]):total-1;if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start<0||end<start||start>=total)return res.status(416).set("Content-Range","bytes */"+total).end();end=Math.min(end,total-1);res.status(206).set("Content-Range","bytes "+start+"-"+end+"/"+total).set("Content-Length",String(end-start+1)).end(data.subarray(start,end+1));return}
+ res.setHeader("Content-Length",String(total));res.end(data);
 });
 app.get("/live",(_req,res)=>res.sendFile(path.join(__dirname,"public","live.html")));
 app.get("/login", (_req,res) => res.sendFile(path.join(__dirname,"public","login.html")));
