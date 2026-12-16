@@ -134,6 +134,16 @@ app.get("/api/provincial/admin", identify, adminOnly, async (_req,res) => {
 
 app.post("/api/provincial/admin", identify, adminOnly, async (req,res) => {
   const b=req.body||{}, action=String(b.action||"");
+  if(action==="team"){
+    const name=String(b.name||"").trim(),delegationId=String(b.delegation_id||"");
+    if(!name||!delegationId)return res.status(400).json({error:"Team name and delegation are required."});
+    const d=await pool.query("SELECT name FROM delegations WHERE id=$1 AND active=true",[delegationId]);
+    if(!d.rowCount)return res.status(400).json({error:"Select a valid active delegation."});
+    const q=await pool.query("INSERT INTO teams(name,division,color) VALUES($1,$2,$3) ON CONFLICT(name) DO UPDATE SET division=EXCLUDED.division,color=EXCLUDED.color,active=true RETURNING id,name,division,color",[name,d.rows[0].name,String(b.color||"#D7A94B")]);
+    await pool.query("UPDATE teams SET delegation_id=$1 WHERE id=$2",[delegationId,q.rows[0].id]);
+    await audit(ADMIN,"provincial-create-team","team",q.rows[0].id,{name,delegation_id:delegationId});
+    return res.json({ok:true,team:q.rows[0]});
+  }
   if(action==="delegation"){
     const name=String(b.name||"").trim(); if(!name)return res.status(400).json({error:"Delegation name is required."});
     const q=await pool.query("INSERT INTO delegations(name,code,color) VALUES($1,$2,$3) ON CONFLICT(name) DO UPDATE SET code=EXCLUDED.code,color=EXCLUDED.color,active=true RETURNING *",[name,String(b.code||"").trim(),String(b.color||"#D7A94B")]);
