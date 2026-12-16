@@ -53,8 +53,10 @@ async function identify(req, res, next) {
 function adminOnly(req, res, next) { if (req.user?.role !== "admin" || req.user.email !== ADMIN) return res.status(403).json({ error: "Super Administrator access required." }); next(); }
 async function tmOnly(req, res, next) {
   if (req.user?.role !== "tm") return res.status(403).json({ error: "Tournament Manager access required." });
-  const q = await pool.query("SELECT active FROM tm_accounts WHERE email=$1", [req.user.email]);
-  if (!q.rows[0]?.active) return res.status(403).json({ error: "Your TM account is inactive. Contact the administrator." });
+  const q = await pool.query("SELECT a.active,COALESCE(array_agg(p.permission_key) FILTER (WHERE p.permission_key IS NOT NULL),'{}') AS permissions FROM tm_accounts a LEFT JOIN role_permissions p ON p.role_id=a.role_id WHERE a.email=$1 GROUP BY a.email,a.active", [req.user.email]);
+  if (!q.rows[0]?.active) return res.status(403).json({ error: "Your account is inactive. Contact the Super Administrator." });
+  req.permissions=q.rows[0].permissions||[];
+  if (!req.permissions.includes("live.view") && !req.permissions.includes("event.create") && !req.permissions.includes("scoring.manage")) return res.status(403).json({ error: "Your assigned role has no Tournament Manager permissions." });
   next();
 }
 async function audit(actor, action, entity, id, details = {}) {
@@ -393,29 +395,48 @@ app.delete("/api/admin", identify, adminOnly, async (req, res) => {
   if(action==="result"){const q=await pool.query("DELETE FROM results WHERE id=$1 RETURNING id,event_id,team_id,place,points,status,submitted_by",[id]);if(!q.rowCount)return res.status(404).json({error:"Result not found."});await audit(ADMIN,"delete","result",id,q.rows[0]);return res.json({ok:true,message:"Result deleted and recorded in the audit log."})}
   return res.status(400).json({error:"Choose a supported record to remove."});
 });
-app.get("/api/tm", identify, tmOnly, async (req, res) => {
-  const email = req.user.email;
-  const [events,submissions,teams,rules] = await Promise.all([
-    pool.query("SELECT e.id,e.name,e.category,e.division,s.name AS sport FROM tm_event_assignments a JOIN events e ON e.id=a.event_id LEFT JOIN sports s ON s.id=e.sport_id WHERE a.email=$1 AND e.active=true ORDER BY s.name,e.name", [email]),
-    pool.query("SELECT r.id,r.place,r.points,r.status,r.submitted_at,r.performance,r.remarks,e.name AS event,t.name AS team FROM results r JOIN events e ON e.id=r.event_id JOIN teams t ON t.id=r.team_id WHERE lower(r.submitted_by)=lower($1) ORDER BY r.submitted_at DESC LIMIT 50", [email]),
-    pool.query("SELECT id,name,division FROM teams WHERE active=true ORDER BY name"),
-    pool.query("SELECT place,points,medal FROM scoring_rules ORDER BY place")
-  ]);
-  res.json({ tm: { email }, events: events.rows, submissions: submissions.rows, teams: teams.rows, rules: rules.rows });
+
+app.get("/api/tm",identify,tmOnly,async(req,res)=>{
+ const email=req.user.email;
+ const [events,sports,live]=await Promise.all([
+  pool.query("SELECT e.id,e.name,e.category,e.division,e.sport_id,s.name AS sport,a.profile_id,p.name AS scoring_profile FROM tm_event_assignments x JOIN events e ON e.id=x.event_id LEFT JOIN sports s ON s.id=e.sport_id LEFT JOIN event_scoring_assignments a ON a.event_id=e.id LEFT JOIN scoring_profiles p ON p.id=a.profile_id WHERE x.email=$1 AND e.active=true ORDER BY s.name,e.name",[email]),
+  pool.query("SELECT s.id,s.name FROM tm_sport_assignments a JOIN sports s ON s.id=a.sport_id WHERE a.email=$1 AND s.active=true ORDER BY s.name",[email]),
+  pool.query("SELECT value FROM app_settings WHERE key='live_bulletin'")
+ ]);
+ res.json({tm:{email},events:events.rows,sports:sports.rows,live:live.rows[0]?.value||{}});
 });
-app.post("/api/tm", identify, tmOnly, async (req, res) => {
-  const { event_id, team_id, place, performance = "", remarks = "" } = req.body || {};
-  const assigned = await pool.query("SELECT 1 FROM tm_event_assignments WHERE email=$1 AND event_id=$2", [req.user.email,event_id]);
-  if (!assigned.rowCount) return res.status(403).json({ error: "This event is not assigned to your account." });
-  const rule = await pool.query("SELECT points FROM scoring_rules WHERE place=$1", [Number(place)]);
-  if (!rule.rowCount) return res.status(400).json({ error: "No scoring rule exists for this placement." });
-  const team = await pool.query("SELECT id FROM teams WHERE id=$1 AND active=true", [team_id]);
-  if (!team.rowCount) return res.status(400).json({ error: "Select a valid active team." });
-  const duplicate = await pool.query("SELECT id FROM results WHERE event_id=$1 AND place=$2 AND status IN('pending','approved')", [event_id,Number(place)]);
-  if (duplicate.rowCount) return res.status(409).json({ error: "A result for this placement is already pending or approved." });
-  const q = await pool.query("INSERT INTO results(event_id,team_id,place,points,performance,remarks,submitted_by) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id", [event_id,team_id,Number(place),rule.rows[0].points,String(performance).slice(0,100),String(remarks).slice(0,500),req.user.email]);
-  await audit(req.user.email,"submit","result",q.rows[0].id,{event_id,team_id,place:Number(place)});
-  res.json({ ok: true, id: q.rows[0].id, message: "Result submitted for administrator approval." });
+app.post("/api/tm",identify,tmOnly,async(req,res)=>{
+ const b=req.body||{},action=String(b.action||"");
+ if(action==="event"){
+  if(!req.permissions.includes("event.create"))return res.status(403).json({error:"Your role cannot create events."});
+  const sportId=String(b.sport_id||""),name=String(b.name||"").trim();
+  if(!sportId||!name)return res.status(400).json({error:"Choose an assigned sport and enter an event name."});
+  const scope=await pool.query("SELECT 1 FROM tm_sport_assignments WHERE email=$1 AND sport_id=$2",[req.user.email,sportId]);
+  if(!scope.rowCount)return res.status(403).json({error:"You may only add events under sports assigned to your account."});
+  const q=await pool.query("INSERT INTO events(sport_id,name,category,division,competition_type) VALUES($1,$2,$3,$4,$5) RETURNING id,name,category,division,sport_id",[sportId,name,String(b.category||"").slice(0,100),String(b.division||"Overall").slice(0,100),["individual","team"].includes(b.competition_type)?b.competition_type:"team"]);
+  await pool.query("INSERT INTO tm_event_assignments(email,event_id) VALUES($1,$2) ON CONFLICT DO NOTHING",[req.user.email,q.rows[0].id]);
+  await audit(req.user.email,"tm-create-event","event",q.rows[0].id,{sport_id:sportId,name});
+  return res.json({ok:true,event:q.rows[0],message:"Event created and added to the live event list."});
+ }
+ if(action==="scoring"){
+  if(!req.permissions.includes("scoring.manage"))return res.status(403).json({error:"Your role cannot manage scoring."});
+  const eventId=String(b.event_id||""),rules=Array.isArray(b.rules)?b.rules:[];
+  if(!eventId||!rules.length||rules.length>20)return res.status(400).json({error:"Choose an assigned event and provide 1-20 scoring placements."});
+  const assigned=await pool.query("SELECT e.id,e.sport_id,e.competition_type FROM tm_event_assignments a JOIN events e ON e.id=a.event_id WHERE a.email=$1 AND a.event_id=$2 AND e.active=true",[req.user.email,eventId]);
+  if(!assigned.rowCount)return res.status(403).json({error:"Scoring can only be configured for events assigned to your account."});
+  const client=await pool.connect();
+  try{
+   await client.query("BEGIN");
+   const profile=await client.query("INSERT INTO scoring_profiles(name,competition_type,sport_id,category,is_default) VALUES($1,$2,$3,$4,false) RETURNING id",["TM "+req.user.email+" "+eventId,assigned.rows[0].competition_type,assigned.rows[0].sport_id,""]);
+   const seen=new Set();
+   for(const r of rules){const place=Number(r.place),points=Number(r.points);if(!Number.isInteger(place)||place<1||place>20||!Number.isFinite(points)||points<0||seen.has(place))throw new Error("Placements must be unique (1-20) with non-negative points.");seen.add(place);await client.query("INSERT INTO scoring_profile_rules(profile_id,place,points,medal) VALUES($1,$2,$3,$4)",[profile.rows[0].id,place,points,String(r.medal||"").slice(0,20)]);}
+   await client.query("INSERT INTO event_scoring_assignments(event_id,profile_id,updated_by) VALUES($1,$2,$3) ON CONFLICT(event_id) DO UPDATE SET profile_id=EXCLUDED.profile_id,updated_by=EXCLUDED.updated_by,updated_at=now()",[eventId,profile.rows[0].id,req.user.email]);
+   await client.query("COMMIT");
+   await audit(req.user.email,"tm-update-event-scoring","event",eventId,{profile_id:profile.rows[0].id});
+   return res.json({ok:true,message:"Event scoring saved. The event and scoring configuration are available for live viewing."});
+  }catch(e){await client.query("ROLLBACK");return res.status(400).json({error:e.message||"Unable to save scoring."})}finally{client.release()}
+ }
+ return res.status(403).json({error:"Tournament Managers cannot submit, approve, or publish results."});
 });
 app.get("/api/audit", identify, adminOnly, async (_req,res) => { const q = await pool.query("SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 200"); res.json({ rows:q.rows }); });
 app.put("/api/theme", identify, adminOnly, async (req,res) => {
