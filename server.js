@@ -472,7 +472,7 @@ app.post("/api/live/video", identify, adminOnly, express.raw({type:["video/mp4",
  if(data.length>40*1024*1024)return res.status(413).json({error:"Video must be 40 MB or smaller."});
  const mime=String(req.headers["content-type"]||"");
  if(mime!=="video/mp4"&&mime!=="application/octet-stream")return res.status(415).json({error:"Only MP4 video files are supported."});
- const name=String(req.headers["x-file-name"]||"live-bulletin.mp4").replace(/[^a-zA-Z0-9._-]/g,"_").slice(0,120);
+ let rawName=String(req.headers["x-file-name"]||"live-bulletin.mp4");try{rawName=decodeURIComponent(rawName)}catch{}const name=rawName.replace(/[^a-zA-Z0-9._-]/g,"_").slice(0,120);
  await pool.query("INSERT INTO live_bulletin_video(id,file_name,mime_type,size_bytes,video_data,updated_at,updated_by) VALUES(1,$1,'video/mp4',$2,$3,now(),$4) ON CONFLICT(id) DO UPDATE SET file_name=EXCLUDED.file_name,mime_type=EXCLUDED.mime_type,size_bytes=EXCLUDED.size_bytes,video_data=EXCLUDED.video_data,updated_at=now(),updated_by=EXCLUDED.updated_by",[name,data.length,data,req.user.email]);
  await audit(ADMIN,"live-video-uploaded","live_bulletin_video","1",{file_name:name,size_bytes:data.length});
  res.json({ok:true,fileName:name,sizeBytes:data.length});
@@ -488,7 +488,7 @@ app.get("/api/live/video", async (req,res)=>{
  const row=q.rows[0],data=row.video_data,total=data.length;
  res.setHeader("Content-Type",row.mime_type);res.setHeader("Accept-Ranges","bytes");res.setHeader("Cache-Control","public, max-age=300");res.setHeader("Content-Disposition",'inline; filename="'+row.file_name.replace(/["\\]/g,"")+'"');
  const range=req.headers.range;
- if(range){const match=/^bytes=(\\d*)-(\\d*)$/.exec(range);if(!match)return res.status(416).end();let start=match[1]?Number(match[1]):Math.max(0,total-Number(match[2]||0));let end=match[2]&&match[1]?Number(match[2]):total-1;if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start<0||end<start||start>=total)return res.status(416).set("Content-Range","bytes */"+total).end();end=Math.min(end,total-1);res.status(206).set("Content-Range","bytes "+start+"-"+end+"/"+total).set("Content-Length",String(end-start+1)).end(data.subarray(start,end+1));return}
+ if(range){const match=/^bytes=(\d*)-(\d*)$/.exec(range);if(!match)return res.status(416).end();let start=match[1]?Number(match[1]):Math.max(0,total-Number(match[2]||0));let end=match[2]&&match[1]?Number(match[2]):total-1;if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start<0||end<start||start>=total)return res.status(416).set("Content-Range","bytes */"+total).end();end=Math.min(end,total-1);res.status(206).set("Content-Range","bytes "+start+"-"+end+"/"+total).set("Content-Length",String(end-start+1)).end(data.subarray(start,end+1));return}
  res.setHeader("Content-Length",String(total));res.end(data);
 });
 app.get("/live",(_req,res)=>res.sendFile(path.join(__dirname,"public","live.html")));
